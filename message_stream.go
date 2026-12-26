@@ -306,8 +306,8 @@ func (c *Client) CreateMessagesStream(
 				}
 				continue
 			case MessagesEventMessageDelta:
-				var d MessagesEventMessageDeltaData
-				if err := json.Unmarshal(data, &d); err != nil {
+				d, err := decodeMessageDelta(data, &response.Usage)
+				if err != nil {
 					return response, err
 				}
 				if request.OnMessageDelta != nil {
@@ -347,6 +347,40 @@ func (c *Client) CreateMessagesStream(
 		}
 	}
 	return
+}
+
+// decodeMessageDelta keeps the callback's per-event values separate from the
+// cumulative input counts. An omitted or null count preserves the previous
+// total, while an explicit zero replaces it.
+func decodeMessageDelta(data []byte, totals *MessagesUsage) (MessagesEventMessageDeltaData, error) {
+	var event struct {
+		MessagesEventMessageDeltaData
+		Usage struct {
+			MessagesUsage
+			InputTokens              *int `json:"input_tokens"`
+			CacheCreationInputTokens *int `json:"cache_creation_input_tokens"`
+			CacheReadInputTokens     *int `json:"cache_read_input_tokens"`
+		} `json:"usage"`
+	}
+	if err := json.Unmarshal(data, &event); err != nil {
+		return MessagesEventMessageDeltaData{}, err
+	}
+
+	delta := event.MessagesEventMessageDeltaData
+	delta.Usage = event.Usage.MessagesUsage
+	if n := event.Usage.InputTokens; n != nil {
+		delta.Usage.InputTokens = *n
+		totals.InputTokens = *n
+	}
+	if n := event.Usage.CacheCreationInputTokens; n != nil {
+		delta.Usage.CacheCreationInputTokens = *n
+		totals.CacheCreationInputTokens = *n
+	}
+	if n := event.Usage.CacheReadInputTokens; n != nil {
+		delta.Usage.CacheReadInputTokens = *n
+		totals.CacheReadInputTokens = *n
+	}
+	return delta, nil
 }
 
 func growMessageContent(content []MessageContent, index int) []MessageContent {

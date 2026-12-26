@@ -586,6 +586,59 @@ func handlerMessagesStream(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(dataBytes)
 }
 
+func TestCreateMessagesStreamMergesInputTokenUsage(t *testing.T) {
+	server := test.NewTestServer()
+	server.RegisterHandler("/v1/messages", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = fmt.Fprint(w, `event: message_start
+data: {"type":"message_start","message":{"usage":{"input_tokens":10,"cache_creation_input_tokens":30,"cache_read_input_tokens":50}}}
+
+event: message_delta
+data: {"type":"message_delta","delta":{},"usage":{"input_tokens":20,"cache_creation_input_tokens":40,"cache_read_input_tokens":60,"output_tokens":7}}
+
+event: message_delta
+data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"input_tokens":null,"cache_read_input_tokens":0,"output_tokens":9}}
+
+event: message_stop
+data: {"type":"message_stop"}
+
+`)
+	})
+	ts := server.AnthropicTestServer()
+	ts.Start()
+	defer ts.Close()
+
+	client := anthropic.NewClient(test.GetTestToken(), anthropic.WithBaseURL(ts.URL+"/v1"))
+	var deltas []anthropic.MessagesUsage
+	resp, err := client.CreateMessagesStream(context.Background(), anthropic.MessagesStreamRequest{
+		MessagesRequest: anthropic.MessagesRequest{
+			Model:     anthropic.ModelClaude3Haiku20240307,
+			Messages:  []anthropic.Message{anthropic.NewUserTextMessage("Hello")},
+			MaxTokens: 20,
+		},
+		OnMessageDelta: func(d anthropic.MessagesEventMessageDeltaData) {
+			deltas = append(deltas, d.Usage)
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := anthropic.MessagesUsage{
+		InputTokens: 20, CacheCreationInputTokens: 40, CacheReadInputTokens: 60, OutputTokens: 7,
+	}
+	if len(deltas) != 2 || deltas[0] != want ||
+		deltas[1] != (anthropic.MessagesUsage{OutputTokens: 9}) {
+		t.Fatalf("unexpected message_delta usage: %+v", deltas)
+	}
+	// The second delta omits cache creation, sends null input and explicitly clears cache reads.
+	want.CacheReadInputTokens = 0
+	want.OutputTokens = 9
+	if resp.Usage != want {
+		t.Errorf("merged usage = %+v, want %+v", resp.Usage, want)
+	}
+}
+
 func TestCreateMessagesStreamMergesServerToolUsage(t *testing.T) {
 	server := test.NewTestServer()
 	server.RegisterHandler("/v1/messages", handlerMessagesStreamServerToolUse)
