@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 )
 
 var (
@@ -282,19 +283,19 @@ func (c *Client) CreateMessagesStream(
 					stopContent = response.Content[d.Index]
 					switch stopContent.Type {
 					case MessagesContentTypeToolUse:
-						if stopContent.PartialJson != nil &&
-							stopContent.MessageContentToolUse != nil {
-							stopContent.MessageContentToolUse.Input = json.RawMessage(
-								*stopContent.PartialJson,
+						if toolUse := stopContent.MessageContentToolUse; toolUse != nil {
+							toolUse.Input = streamedToolInput(
+								toolUse.Input,
+								stopContent.PartialJson,
 							)
 						}
 						stopContent.PartialJson = nil
 						response.Content[d.Index] = stopContent
 					case MessagesContentTypeServerToolUse:
-						if stopContent.PartialJson != nil &&
-							stopContent.MessageContentServerToolUse != nil {
-							stopContent.MessageContentServerToolUse.Input = json.RawMessage(
-								*stopContent.PartialJson,
+						if toolUse := stopContent.MessageContentServerToolUse; toolUse != nil {
+							toolUse.Input = streamedToolInput(
+								toolUse.Input,
+								stopContent.PartialJson,
 							)
 						}
 						stopContent.PartialJson = nil
@@ -381,6 +382,19 @@ func decodeMessageDelta(data []byte, totals *MessagesUsage) (MessagesEventMessag
 		totals.CacheReadInputTokens = *n
 	}
 	return delta, nil
+}
+
+// streamedToolInput returns the final input of a streamed tool use block. A tool
+// without parameters only streams an empty partial_json, which is not valid JSON,
+// so the input from content_block_start is kept in that case.
+func streamedToolInput(start json.RawMessage, partialJson *string) json.RawMessage {
+	if partialJson != nil && strings.TrimSpace(*partialJson) != "" {
+		return json.RawMessage(*partialJson)
+	}
+	if len(start) == 0 {
+		return json.RawMessage("{}")
+	}
+	return start
 }
 
 func growMessageContent(content []MessageContent, index int) []MessageContent {

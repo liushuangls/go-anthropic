@@ -2,6 +2,7 @@ package anthropic_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -1030,6 +1031,117 @@ func handlerMessagesStreamToolUseWithoutParameters(w http.ResponseWriter, r *htt
 	dataBytes = append(dataBytes, []byte(`data: {"type":"message_stop"}`+"\n\n")...)
 
 	_, _ = w.Write(dataBytes)
+}
+
+func TestCreateMessagesStreamToolUseWithEmptyInputDelta(t *testing.T) {
+	for _, blockType := range []anthropic.MessagesContentType{
+		anthropic.MessagesContentTypeToolUse,
+		anthropic.MessagesContentTypeServerToolUse,
+	} {
+		t.Run(string(blockType), func(t *testing.T) {
+			server := test.NewTestServer()
+			server.RegisterHandler(
+				"/v1/messages",
+				handlerMessagesStreamEmptyInputDelta(blockType),
+			)
+
+			ts := server.AnthropicTestServer()
+			ts.Start()
+			defer ts.Close()
+
+			cli := anthropic.NewClient(
+				test.GetTestToken(),
+				anthropic.WithBaseURL(ts.URL+"/v1"),
+			)
+
+			resp, err := cli.CreateMessagesStream(
+				context.Background(),
+				anthropic.MessagesStreamRequest{
+					MessagesRequest: anthropic.MessagesRequest{
+						Model: anthropic.ModelClaude3Opus20240229,
+						Messages: []anthropic.Message{
+							anthropic.NewUserTextMessage("What time is it?"),
+						},
+						MaxTokens: 1000,
+					},
+				},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(resp.Content) != 1 {
+				t.Fatalf("expected 1 content block, got %d", len(resp.Content))
+			}
+
+			var input json.RawMessage
+			switch blockType {
+			case anthropic.MessagesContentTypeToolUse:
+				input = resp.Content[0].MessageContentToolUse.Input
+			case anthropic.MessagesContentTypeServerToolUse:
+				input = resp.Content[0].MessageContentServerToolUse.Input
+			}
+			if string(input) != "{}" {
+				t.Fatalf("expected input {}, got %q", input)
+			}
+
+			_, err = json.Marshal(anthropic.Message{
+				Role:    anthropic.RoleAssistant,
+				Content: resp.Content,
+			})
+			if err != nil {
+				t.Fatalf("marshal assistant message: %v", err)
+			}
+		})
+	}
+}
+
+func handlerMessagesStreamEmptyInputDelta(blockType anthropic.MessagesContentType) test.Handler {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+
+		var dataBytes []byte
+
+		dataBytes = append(dataBytes, []byte("event: message_start\n")...)
+		dataBytes = append(
+			dataBytes,
+			[]byte(
+				`data: {"type":"message_start","message":{"id":"123333","type":"message","role":"assistant","model":"claude-3-opus-20240229","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":844,"output_tokens":2}}}`+"\n\n",
+			)...)
+
+		dataBytes = append(dataBytes, []byte("event: content_block_start\n")...)
+		dataBytes = append(
+			dataBytes,
+			[]byte(
+				fmt.Sprintf(
+					`data: {"type":"content_block_start","index":0,"content_block":{"type":"%s","id":"toolu_019ktsPEWabjtYw1iGdjT2Qy","name":"get_time","input":{}}}`,
+					blockType,
+				)+"\n\n",
+			)...)
+
+		dataBytes = append(dataBytes, []byte("event: content_block_delta\n")...)
+		dataBytes = append(
+			dataBytes,
+			[]byte(
+				`data: {"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":""}}`+"\n\n",
+			)...)
+
+		dataBytes = append(dataBytes, []byte("event: content_block_stop\n")...)
+		dataBytes = append(
+			dataBytes,
+			[]byte(`data: {"type":"content_block_stop","index":0}`+"\n\n")...)
+
+		dataBytes = append(dataBytes, []byte("event: message_delta\n")...)
+		dataBytes = append(
+			dataBytes,
+			[]byte(
+				`data: {"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null},"usage":{"output_tokens":9}}`+"\n\n",
+			)...)
+
+		dataBytes = append(dataBytes, []byte("event: message_stop\n")...)
+		dataBytes = append(dataBytes, []byte(`data: {"type":"message_stop"}`+"\n\n")...)
+
+		_, _ = w.Write(dataBytes)
+	}
 }
 
 func TestCreateMessagesStreamIgnoresCommentsAndUnknownEvents(t *testing.T) {
