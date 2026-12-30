@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/liushuangls/go-anthropic/v2"
+	"github.com/stretchr/testify/assert"
 )
 
 // MessageContent embeds multiple pointer structs with overlapping JSON tags
@@ -59,6 +60,27 @@ func TestServerToolUseMarshalIncludesFields(t *testing.T) {
 		if !strings.Contains(string(b), want) {
 			t.Errorf("server_tool_use marshal missing %q: %s", want, b)
 		}
+	}
+}
+
+func TestEmptyWebSearchToolResultMarshal(t *testing.T) {
+	const body = `{"type":"web_search_tool_result","tool_use_id":"srvtoolu_1","content":[]}`
+	var decoded anthropic.MessageContent
+	if err := json.Unmarshal([]byte(body), &decoded); err != nil {
+		t.Fatal(err)
+	}
+
+	for name, block := range map[string]anthropic.MessageContent{
+		"replayed":    decoded,
+		"constructed": anthropic.NewServerWebSearchToolResultContent("srvtoolu_1", nil),
+	} {
+		t.Run(name, func(t *testing.T) {
+			data, err := json.Marshal(block)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assert.JSONEq(t, body, string(data))
+		})
 	}
 }
 
