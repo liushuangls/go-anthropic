@@ -281,6 +281,31 @@ type Citation struct {
 	Title          *string `json:"title,omitempty"`
 }
 
+// MarshalJSON writes the fields the API accepts for the citation's type, so that a
+// received citation can be sent back. Titles are required but may be null, and web
+// search citations have no document fields.
+func (c Citation) MarshalJSON() ([]byte, error) {
+	if c.Type == CitationTypeWebSearchResultLocation {
+		return json.Marshal(struct {
+			Type           CitationType `json:"type"`
+			CitedText      string       `json:"cited_text"`
+			Url            *string      `json:"url"`
+			Title          *string      `json:"title"`
+			EncryptedIndex *string      `json:"encrypted_index"`
+		}{c.Type, c.CitedText, c.Url, c.Title, c.EncryptedIndex})
+	}
+
+	type Alias Citation
+	aux := struct {
+		Alias
+		DocumentTitle *string `json:"document_title"`
+	}{Alias: Alias(c)}
+	if c.DocumentTitle != "" {
+		aux.DocumentTitle = &c.DocumentTitle
+	}
+	return json.Marshal(aux)
+}
+
 type MessageContent struct {
 	Type MessagesContentType `json:"type"`
 
@@ -300,10 +325,9 @@ type MessageContent struct {
 
 	CacheControl *MessageCacheControl `json:"cache_control,omitempty"`
 
-	// Given the nature of the API and the MessageContent's struct multiple duties,
-	// we have to override the standard json unmarshalling behavior from API responses to handle citations.
-	// See UnmarshalJSON below where we give this the alias of citations during unmarshalling.
-	Citations []Citation `json:"citations_list,omitempty"`
+	// The API uses the "citations" field both for this list and for DocumentCitations below,
+	// so UnmarshalJSON and MarshalJSON read and write the list separately.
+	Citations []Citation `json:"-"`
 
 	// For citations_delta events in streaming
 	Citation *Citation `json:"citation_delta,omitempty"`
@@ -332,8 +356,8 @@ type MessageContent struct {
 //
 // To produce a correct payload we marshal the base struct (which omits the
 // ambiguous fields) and then merge back the fields of whichever embedded tool
-// struct is actually populated. Blocks without an ambiguous embedded struct
-// (text, image, document, thinking, …) are marshaled exactly as before.
+// struct is actually populated. The citations of a text block are merged the same
+// way. Other blocks (image, document, thinking, …) are marshaled exactly as before.
 func (m MessageContent) MarshalJSON() ([]byte, error) {
 	type Alias MessageContent
 	base, err := json.Marshal(Alias(m))
@@ -355,10 +379,12 @@ func (m MessageContent) MarshalJSON() ([]byte, error) {
 			result.Content = []WebSearchResult{}
 		}
 		extra = result
+	case len(m.Citations) > 0:
+		extra = map[string][]Citation{"citations": m.Citations}
 	}
 
 	if extra == nil {
-		// No ambiguous embedded struct; preserve the original encoding.
+		// Nothing to merge; preserve the original encoding.
 		return base, nil
 	}
 
