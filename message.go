@@ -187,6 +187,30 @@ type Message struct {
 	Content []MessageContent `json:"content"`
 }
 
+// UnmarshalJSON expands string content into a single text block.
+func (m *Message) UnmarshalJSON(data []byte) error {
+	type message Message
+	aux := struct {
+		*message
+		Content json.RawMessage `json:"content"`
+	}{message: (*message)(m)}
+	if err := json.Unmarshal(data, &aux); err != nil {
+		return err
+	}
+	if len(aux.Content) == 0 {
+		return nil
+	}
+	if aux.Content[0] == '"' {
+		var text string
+		if err := json.Unmarshal(aux.Content, &text); err != nil {
+			return err
+		}
+		m.Content = []MessageContent{NewTextMessageContent(text)}
+		return nil
+	}
+	return json.Unmarshal(aux.Content, &m.Content)
+}
+
 func NewUserTextMessage(text string) Message {
 	return Message{
 		Role:    RoleUser,

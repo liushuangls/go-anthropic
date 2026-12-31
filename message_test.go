@@ -1420,3 +1420,26 @@ func TestCitationPageNumberFields(t *testing.T) {
 		t.Fatalf("unexpected end_page_number: %v", c.EndPage)
 	}
 }
+
+func TestMessageUnmarshalContent(t *testing.T) {
+	for _, content := range []string{
+		`"hello"`,
+		`[{"type":"text","text":"hello"}]`,
+	} {
+		var m anthropic.Message
+		data := []byte(`{"role":"user","content":` + content + `}`)
+		if err := json.Unmarshal(data, &m); err != nil {
+			t.Fatal(err)
+		}
+		if m.Role != anthropic.RoleUser || len(m.Content) != 1 ||
+			m.Content[0].Type != anthropic.MessagesContentTypeText ||
+			m.Content[0].GetText() != "hello" {
+			t.Fatalf("unexpected message for %s: %+v", content, m)
+		}
+	}
+
+	var m anthropic.Message
+	if err := json.Unmarshal([]byte(`{"content":false}`), &m); err == nil {
+		t.Fatal("expected invalid content to be rejected")
+	}
+}
