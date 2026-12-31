@@ -113,3 +113,45 @@ func strPtr(s string) *string {
 func intPtr(i int) *int {
 	return &i
 }
+
+// A received text block must be sent back unchanged when the message is replayed.
+func TestCitationsReplay(t *testing.T) {
+	for name, citation := range map[string]string{
+		"char location": `{"type":"char_location","cited_text":"q","document_index":0,
+			"document_title":"Doc","start_char_index":0,"end_char_index":5}`,
+		"page location without title": `{"type":"page_location","cited_text":"q","document_index":1,
+			"document_title":null,"start_page_number":1,"end_page_number":2}`,
+		"content block location": `{"type":"content_block_location","cited_text":"q",
+			"document_index":0,"document_title":"Doc","start_block_index":0,"end_block_index":1}`,
+		"web search": `{"type":"web_search_result_location","cited_text":"q",
+			"url":"https://example.com","title":"Example","encrypted_index":"abc"}`,
+		"web search without title": `{"type":"web_search_result_location","cited_text":"q",
+			"url":"https://example.com","title":null,"encrypted_index":"abc"}`,
+		"search result": `{"type":"search_result_location","cited_text":"q",
+			"search_result_index":1,"source":"https://example.org/doc",
+			"start_block_index":0,"end_block_index":1,"title":"Doc"}`,
+		"search result without title": `{"type":"search_result_location","cited_text":"q",
+			"search_result_index":0,"source":"https://example.org/doc",
+			"start_block_index":0,"end_block_index":1,"title":null}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			block := `{"type":"text","text":"answer","citations":[` + citation + `]}`
+
+			var content MessageContent
+			assert.NoError(t, json.Unmarshal([]byte(block), &content))
+			replayed, err := json.Marshal(content)
+			assert.NoError(t, err)
+			assert.JSONEq(t, block, string(replayed))
+
+			var streamed MessageContent
+			assert.NoError(t, json.Unmarshal([]byte(`{"type":"text","text":"answer"}`), &streamed))
+			var event MessagesEventContentBlockDeltaData
+			delta := `{"type":"citations_delta","citation":` + citation + `}`
+			assert.NoError(t, json.Unmarshal([]byte(`{"index":0,"delta":`+delta+`}`), &event))
+			streamed.MergeContentDelta(event.Delta)
+			replayed, err = json.Marshal(streamed)
+			assert.NoError(t, err)
+			assert.JSONEq(t, block, string(replayed))
+		})
+	}
+}
