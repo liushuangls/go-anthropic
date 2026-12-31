@@ -350,7 +350,11 @@ func (m MessageContent) MarshalJSON() ([]byte, error) {
 	case m.MessageContentServerToolUse != nil:
 		extra = m.MessageContentServerToolUse
 	case m.MessageContentWebSearchToolResult != nil:
-		extra = m.MessageContentWebSearchToolResult
+		result := *m.MessageContentWebSearchToolResult
+		if result.Content == nil {
+			result.Content = []WebSearchResult{}
+		}
+		extra = result
 	}
 
 	if extra == nil {
@@ -708,7 +712,7 @@ func NewWebSearchResult(url, title string) WebSearchResult {
 
 type MessageContentWebSearchToolResult struct {
 	ToolUseID *string           `json:"tool_use_id,omitempty"`
-	Content   []WebSearchResult `json:"content,omitempty"`
+	Content   []WebSearchResult `json:"content"`
 }
 
 func NewMessageContentWebSearchToolResult(
