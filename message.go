@@ -442,6 +442,15 @@ func (m *MessageContent) UnmarshalJSON(data []byte) error {
 
 	// Create an alias to avoid infinite recursion
 	type Alias MessageContent
+
+	// Documents use the citations object declared on MessageContent.
+	// Response blocks use the same key for a list of citations.
+	m.DocumentCitations = nil
+	if typeCheck.Type == MessagesContentTypeDocument {
+		m.Citations = nil
+		return json.Unmarshal(data, (*Alias)(m))
+	}
+
 	aux := &struct {
 		Citations []Citation `json:"citations"`
 		*Alias

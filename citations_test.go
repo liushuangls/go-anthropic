@@ -155,3 +155,23 @@ func TestCitationsReplay(t *testing.T) {
 		})
 	}
 }
+
+func TestDocumentCitationsReplay(t *testing.T) {
+	message := Message{
+		Role: RoleUser,
+		Content: []MessageContent{
+			NewTextDocumentMessageContent("Some text", "Notes", "", true),
+			NewPDFDocumentMessageContent("JVBERi0=", "Draft", "", false),
+		},
+	}
+	data, err := json.Marshal(message)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var restored Message
+	if err := json.Unmarshal(data, &restored); err != nil {
+		t.Fatal(err)
+	}
+	assert.Equal(t, message, restored)
+}
