@@ -127,6 +127,12 @@ func TestCitationsReplay(t *testing.T) {
 			"url":"https://example.com","title":"Example","encrypted_index":"abc"}`,
 		"web search without title": `{"type":"web_search_result_location","cited_text":"q",
 			"url":"https://example.com","title":null,"encrypted_index":"abc"}`,
+		"search result": `{"type":"search_result_location","cited_text":"q",
+			"search_result_index":1,"source":"https://example.org/doc",
+			"start_block_index":0,"end_block_index":1,"title":"Doc"}`,
+		"search result without title": `{"type":"search_result_location","cited_text":"q",
+			"search_result_index":0,"source":"https://example.org/doc",
+			"start_block_index":0,"end_block_index":1,"title":null}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			block := `{"type":"text","text":"answer","citations":[` + citation + `]}`

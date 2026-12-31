@@ -39,6 +39,7 @@ const (
 	CitationTypePageLocation            CitationType = "page_location"
 	CitationTypeBlockIndex              CitationType = "block_index"
 	CitationTypeWebSearchResultLocation CitationType = "web_search_result_location"
+	CitationTypeSearchResultLocation    CitationType = "search_result_location"
 )
 
 type ThinkingType string
@@ -271,21 +272,28 @@ type Citation struct {
 	StartPage *int `json:"start_page_number,omitempty"`
 	EndPage   *int `json:"end_page_number,omitempty"`
 
-	// For block_index citations
+	// For block_index and search_result_location citations
 	StartBlockIndex *int `json:"start_block_index,omitempty"`
 	EndBlockIndex   *int `json:"end_block_index,omitempty"`
 
 	// For web_search_result_location citations
 	EncryptedIndex *string `json:"encrypted_index,omitempty"`
 	Url            *string `json:"url,omitempty"`
-	Title          *string `json:"title,omitempty"`
+
+	// For web_search_result_location and search_result_location citations
+	Title *string `json:"title,omitempty"`
+
+	// For search_result_location citations
+	SearchResultIndex *int    `json:"search_result_index,omitempty"`
+	Source            *string `json:"source,omitempty"`
 }
 
 // MarshalJSON writes the fields the API accepts for the citation's type, so that a
 // received citation can be sent back. Titles are required but may be null, and web
-// search citations have no document fields.
+// search and search result citations have no document fields.
 func (c Citation) MarshalJSON() ([]byte, error) {
-	if c.Type == CitationTypeWebSearchResultLocation {
+	switch c.Type {
+	case CitationTypeWebSearchResultLocation:
 		return json.Marshal(struct {
 			Type           CitationType `json:"type"`
 			CitedText      string       `json:"cited_text"`
@@ -293,6 +301,19 @@ func (c Citation) MarshalJSON() ([]byte, error) {
 			Title          *string      `json:"title"`
 			EncryptedIndex *string      `json:"encrypted_index"`
 		}{c.Type, c.CitedText, c.Url, c.Title, c.EncryptedIndex})
+	case CitationTypeSearchResultLocation:
+		return json.Marshal(struct {
+			Type              CitationType `json:"type"`
+			CitedText         string       `json:"cited_text"`
+			SearchResultIndex *int         `json:"search_result_index"`
+			Source            *string      `json:"source"`
+			Title             *string      `json:"title"`
+			StartBlockIndex   *int         `json:"start_block_index"`
+			EndBlockIndex     *int         `json:"end_block_index"`
+		}{
+			c.Type, c.CitedText, c.SearchResultIndex, c.Source, c.Title,
+			c.StartBlockIndex, c.EndBlockIndex,
+		})
 	}
 
 	type Alias Citation
